@@ -199,6 +199,36 @@ If you want your deployment to restart if `configurations.application` change, y
 
 We add `dind.mode`, to choose between `rootless` and `insecure` ; `rootless` is the default and recommended mode.
 
+### Docker-in-Docker is opt-in
+
+`dind.enabled` defaults to `false`. Both dind modes (`rootless` and `insecure`) run a **privileged** sidecar that shares its Docker socket with the worker, so any flow that can reach that socket can start a privileged container, mount the node's filesystem and take over the Kubernetes node.
+
+Without dind, run script tasks with the non-privileged `Process` task runner (the task runs inside the hardened worker container), for example with a global plugin default:
+
+```yaml
+configurations:
+  application:
+    kestra:
+      plugins:
+        defaults:
+          - type: io.kestra.plugin.scripts.python.Script
+            values:
+              taskRunner:
+                type: io.kestra.plugin.core.runner.Process
+```
+
+Other options are a remote, isolated Docker host, a sandboxed runtime such as sysbox, or the Kubernetes task runner (EE). Only enable dind when every user who can create or run flows is trusted with node-level access:
+
+```yaml
+dind:
+  enabled: true
+  mode: rootless
+```
+
+### Restricted container security context by default
+
+`common.securityContext` now defaults to a restricted context: `runAsNonRoot: true`, `runAsUser`/`runAsGroup: 1000` (the `kestra` user of the official image), `allowPrivilegeEscalation: false`, all capabilities dropped and the `RuntimeDefault` seccomp profile. Override it under `common.securityContext` or per deployment (`deployments.<name>.securityContext`) if your image needs a different user.
+
 ### Usage for enterprise edition workerGroups
 
 ```yaml
@@ -243,7 +273,7 @@ The **workerGroups** follow exactly the same pattern you see in deployments key 
 | common.replicas | int | `1` | Number of pod replicas to run. |
 | common.resources | object | `{}` | Resource requests and limits for containers. |
 | common.revisionHistoryLimit | int | `10` | Number of old ReplicaSets to retain for rollback. |
-| common.securityContext | object | `{}` | Security context settings for containers. |
+| common.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context settings for containers. Defaults to a restricted, non-root context (uid/gid 1000 is the `kestra` user of the official image). |
 | common.startupProbe | object | `{"failureThreshold":120,"httpGet":{"path":"/health","port":"management"},"initialDelaySeconds":1,"periodSeconds":1,"successThreshold":1,"timeoutSeconds":1}` | Startup probe configuration to verify app starts correctly. |
 | common.strategy | object | `{}` | Deployment update strategy. |
 | common.terminationGracePeriodSeconds | int | `360` | Grace period for pod termination. |
@@ -268,7 +298,7 @@ The **workerGroups** follow exactly the same pattern you see in deployments key 
 | deployments.indexer.extraArgs | list | `[]` | Extra arguments to pass to the container. |
 | deployments.scheduler.enabled | bool | `false` | Enable scheduler in distributed mode. |
 | deployments.scheduler.extraArgs | list | `[]` | Extra arguments to pass to the container. |
-| deployments.standalone.dind.enabled | bool | `true` | Enable dind sidecar in standalone deployment. |
+| deployments.standalone.dind.enabled | bool | `true` | Enable dind sidecar in standalone deployment (only applies when `dind.enabled` is true). |
 | deployments.standalone.enabled | bool | `true` | Enable standalone Kestra deployment. |
 | deployments.standalone.extraArgs | list | `[]` | Extra arguments to pass to the container. |
 | deployments.standalone.workerThreads | int | `0` | Number of worker threads for standalone deployment ; "0" to auto-configure based on CPU. |
@@ -294,7 +324,7 @@ The **workerGroups** follow exactly the same pattern you see in deployments key 
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| dind.enabled | bool | `true` | Enable Docker-in-Docker (dind) sidecar. |
+| dind.enabled | bool | `false` | Enable Docker-in-Docker (dind) sidecar. Disabled by default because both dind modes run a privileged container: any flow that can reach the Docker socket can take over the Kubernetes node. Only opt in when every user who can create or run flows is trusted with node-level access. |
 | dind.extraEnv | list | `[]` | Extra environment variables for dind container. |
 | dind.mode | string | `"rootless"` | Dind mode (rootless or insecure). |
 | dind.resources | object | `{}` | Resource requests and limits for dind sidecar. |
