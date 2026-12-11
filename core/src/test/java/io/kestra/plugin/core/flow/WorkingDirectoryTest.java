@@ -1,9 +1,12 @@
 package io.kestra.plugin.core.flow;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
@@ -11,6 +14,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -27,12 +32,17 @@ import io.kestra.core.models.flows.Flow;
 import io.kestra.core.models.flows.State;
 import io.kestra.core.models.tasks.common.EncryptedString;
 import io.kestra.core.queues.QueueException;
+import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
 import io.kestra.core.runners.TestRunnerUtils;
+import io.kestra.core.serializers.JacksonMapper;
 import io.kestra.core.storages.InternalStorage;
 import io.kestra.core.storages.NamespaceFactory;
 import io.kestra.core.storages.StorageContext;
 import io.kestra.core.storages.StorageInterface;
+import io.kestra.core.utils.IdUtils;
+import io.kestra.core.utils.TestsUtils;
+import io.kestra.plugin.core.log.Log;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -70,6 +80,45 @@ public class WorkingDirectoryTest {
     @LoadFlows({ "flows/valids/working-directory-each.yaml" })
     void each() throws TimeoutException, QueueException {
         suite.each(runnerUtils);
+    }
+
+    @Test
+    void cacheRestoreShouldNotExtractEntriesOutsideTheWorkingDirectory() throws Exception {
+        WorkingDirectory task = WorkingDirectory.builder()
+            .id("workingDir-" + IdUtils.create())
+            .type(WorkingDirectory.class.getName())
+            .cache(JacksonMapper.ofJson().convertValue(Map.of("ttl", "PT5M", "patterns", List.of("*.txt")), WorkingDirectory.Cache.class))
+            .tasks(List.of(Log.builder().id("log").type(Log.class.getName()).message("log").build()))
+            .build();
+        RunContext runContext = TestsUtils.mockRunContext(runContextFactory, task, Map.of());
+        Path workingDir = runContext.workingDir().path().toAbsolutePath().normalize();
+
+        String suffix = IdUtils.create();
+        Path relativeEscape = workingDir.getParent().resolve("escape-" + suffix + ".txt");
+        Path absoluteEscape = Path.of(System.getProperty("java.io.tmpdir"), "escape-abs-" + suffix + ".txt").toAbsolutePath();
+
+        File zip = Files.createTempFile("cache", ".zip").toFile();
+        try (ZipOutputStream archive = new ZipOutputStream(new FileOutputStream(zip))) {
+            for (String name : List.of("../" + relativeEscape.getFileName(), absoluteEscape.toString(), "inside.txt")) {
+                archive.putNextEntry(new ZipEntry(name));
+                archive.write("pwned".getBytes());
+                archive.closeEntry();
+            }
+        }
+        runContext.storage().putCacheFile(zip, task.getId(), null);
+
+        try {
+            task.preExecuteTasks(runContext, TaskRun.builder().build());
+
+            assertFalse(Files.exists(relativeEscape));
+            assertFalse(Files.exists(absoluteEscape));
+            assertThat(Files.readString(workingDir.resolve("inside.txt"))).isEqualTo("pwned");
+        } finally {
+            Files.deleteIfExists(relativeEscape);
+            Files.deleteIfExists(absoluteEscape);
+            runContext.storage().deleteCacheFile(task.getId(), null);
+            zip.delete();
+        }
     }
 
     @Test

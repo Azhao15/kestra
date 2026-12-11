@@ -4,6 +4,7 @@ import java.io.*;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -181,6 +182,8 @@ import lombok.experimental.SuperBuilder;
 public class WorkingDirectory extends Sequential implements NamespaceFilesInterface, InputFilesInterface, OutputFilesInterface {
 
     private static final String OUTPUTS_FILE = "outputs.ion";
+    private static final int MAX_CACHE_ENTRIES = 200_000;
+    private static final long MAX_CACHE_UNCOMPRESSED_BYTES = 4L * 1024 * 1024 * 1024;
 
     @Schema(
         title = "Cache configuration",
@@ -240,18 +243,40 @@ public class WorkingDirectory extends Sequential implements NamespaceFilesInterf
             if (maybeCacheFile.isPresent()) {
                 runContext.logger().debug("Cache exist, downloading it");
                 // download the cache if exist and unzip all entries
+                Path workingDirPath = runContext.workingDir().path().toAbsolutePath().normalize();
+                byte[] buffer = new byte[8192];
+                long totalBytes = 0;
+                int entryCount = 0;
                 try (ZipInputStream archive = new ZipInputStream(maybeCacheFile.get())) {
                     ZipEntry entry;
                     while ((entry = archive.getNextEntry()) != null) {
-                        if (!entry.isDirectory()) {
-                            try {
-                                Path file = runContext.workingDir().path().resolve(entry.getName());
-                                Files.createDirectories(file.getParent());
-                                Files.createFile(file);
-                                Files.write(file, archive.readAllBytes());
-                            } catch (IOException e) {
-                                runContext.logger().error("Unable to create the file {}", entry.getName(), e);
+                        if (++entryCount > MAX_CACHE_ENTRIES) {
+                            throw new IllegalStateException("The cache archive contains more than " + MAX_CACHE_ENTRIES + " entries");
+                        }
+                        if (entry.isDirectory()) {
+                            continue;
+                        }
+
+                        Path file = workingDirPath.resolve(entry.getName()).normalize();
+                        if (!file.startsWith(workingDirPath) || file.equals(workingDirPath)) {
+                            runContext.logger().error("Skipping cache entry '{}' as it resolves outside of the working directory", entry.getName());
+                            continue;
+                        }
+
+                        try {
+                            Files.createDirectories(file.getParent());
+                            try (OutputStream out = Files.newOutputStream(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                                int read;
+                                while ((read = archive.read(buffer)) != -1) {
+                                    totalBytes += read;
+                                    if (totalBytes > MAX_CACHE_UNCOMPRESSED_BYTES) {
+                                        throw new IllegalStateException("The cache archive uncompressed size exceeds " + MAX_CACHE_UNCOMPRESSED_BYTES + " bytes");
+                                    }
+                                    out.write(buffer, 0, read);
+                                }
                             }
+                        } catch (IOException e) {
+                            runContext.logger().error("Unable to create the file {}", entry.getName(), e);
                         }
                     }
                 }
