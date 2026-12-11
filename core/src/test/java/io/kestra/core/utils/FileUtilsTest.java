@@ -1,10 +1,10 @@
 package io.kestra.core.utils;
 
+import java.net.URI;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-
-import java.net.URI;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,22 +21,32 @@ class FileUtilsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-        "",
-        "kestra:///ns/flow/exec/abc/output",
-        "kestra:///ns/flow/exec/abc/.output",
-    })
+    @ValueSource(
+        strings = {
+            "",
+            "kestra:///ns/flow/exec/abc/output",
+            "kestra:///ns/flow/exec/abc/.output",
+            "kestra:///ns/flow/exec/abc/file..txt",
+            "kestra:///ns/flow/exec/abc/..output",
+        }
+    )
     void isParentTraversal_false(String path) {
         assertThat(FileUtils.isParentTraversal(URI.create(path))).isFalse();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-        "kestra:///ns/flow/exec/abc/../../../etc/passwd",
-        "kestra:///ns/flow/exec/abc/%2E%2E/%2E%2E/%2E%2E/etc/passwd",
-        "kestra:///ns/flow/exec/abc/%2e%2e/%2e%2e/%2e%2e/etc/passwd",
-        "kestra:///ns/flow/exec/abc%2F%2E%2E%2Fetc%2Fpasswd"
-    })
+    @ValueSource(
+        strings = {
+            "kestra:///ns/flow/exec/abc/../../../etc/passwd",
+            "kestra:///ns/flow/exec/abc/%2E%2E/%2E%2E/%2E%2E/etc/passwd",
+            "kestra:///ns/flow/exec/abc/%2e%2e/%2e%2e/%2e%2e/etc/passwd",
+            "kestra:///ns/flow/exec/abc%2F%2E%2E%2Fetc%2Fpasswd",
+            "kestra:///ns/flow/exec/abc/%5C..%5C..%5Cetc%5Cpasswd",
+            "kestra:///ns/flow/exec/abc%5C..%5C..",
+            "kestra:///ns/flow/exec/abc/..",
+            ".."
+        }
+    )
     void isParentTraversal_true(String path) {
         assertThat(FileUtils.isParentTraversal(URI.create(path))).isTrue();
     }
