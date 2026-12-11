@@ -1,11 +1,11 @@
 package io.kestra.core.utils;
 
+import java.net.URI;
+import java.util.Arrays;
+import java.util.Optional;
+
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
-
-import java.io.File;
-import java.net.URI;
-import java.util.Optional;
 
 /**
  * Utility methods for manipulating files.
@@ -73,6 +73,6 @@ public final class FileUtils {
             return false;
         }
         var path = uri.getPath();
-        return path != null && (path.contains(".." + File.separator) || path.contains(File.separator + "..") || path.equals(".."));
+        return path != null && Arrays.asList(path.replace('\\', '/').split("/")).contains("..");
     }
 }
