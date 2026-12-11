@@ -1,6 +1,10 @@
 package io.kestra.webserver.filter;
 
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.Setting;
@@ -12,9 +16,12 @@ import io.kestra.webserver.services.BasicAuthService;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
+import io.micronaut.http.MediaType;
+import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.client.annotation.Client;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.http.client.multipart.MultipartBody;
 import io.micronaut.reactor.http.client.ReactorHttpClient;
 import jakarta.inject.Inject;
 import reactor.core.publisher.Mono;
@@ -126,6 +133,54 @@ class AuthenticationFilterTest {
         var response = client.toBlocking()
             .exchange(HttpRequest.GET("/api/v1/configs").basicAuth("anonymous", "hacker"));
         assertThat(response.getStatus().getCode()).isEqualTo(HttpStatus.OK.getCode());
+    }
+
+    static Stream<MutableHttpRequest<?>> routesEndingWithConfigs() {
+        return Stream.of(
+            HttpRequest.POST("/api/v1/main/flows/configs", "id: configs\nnamespace: configs\ntasks:\n  - id: log\n    type: io.kestra.plugin.core.log.Log\n    message: hi")
+                .contentType(MediaType.APPLICATION_YAML),
+            HttpRequest.POST("/api/v1/main/executions/configs/configs", MultipartBody.builder().addPart("string", "value").build())
+                .contentType(MediaType.MULTIPART_FORM_DATA_TYPE),
+            HttpRequest.PUT("/api/v1/main/namespaces/x/kv/configs", "\"value\"").contentType(MediaType.APPLICATION_JSON),
+            HttpRequest.GET("/api/v1/main/flows/configs"),
+            HttpRequest.GET("/api/v1/main/configs")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("routesEndingWithConfigs")
+    void shouldNotOpenRoutesOnlyEndingWithConfigs(MutableHttpRequest<?> request) {
+        HttpClientResponseException e = assertThrows(
+            HttpClientResponseException.class,
+            () -> client.toBlocking().exchange(request.header("Authorization", ""))
+        );
+        assertThat(e.getStatus().getCode()).isEqualTo(HttpStatus.UNAUTHORIZED.getCode());
+    }
+
+    @Test
+    void shouldNotOpenRoutesOnlyEndingWithBasicAuthBeforeSetup() {
+        TestAuthFilter.ENABLED = false;
+        try {
+            settingRepository.delete(Setting.builder().key(BASIC_AUTH_SETTINGS_KEY).build());
+            assertThat(basicAuthService.isBasicAuthInitialized()).isFalse();
+
+            HttpClientResponseException e = assertThrows(
+                HttpClientResponseException.class,
+                () -> client.toBlocking().exchange(HttpRequest.GET("/api/v1/main/flows/basicAuth"))
+            );
+            assertThat(e.getStatus().getCode()).isEqualTo(HttpStatus.UNAUTHORIZED.getCode());
+
+            e = assertThrows(
+                HttpClientResponseException.class,
+                () -> client.toBlocking().exchange(HttpRequest.GET("/api/v1/main/flows/basicAuthValidationErrors"))
+            );
+            assertThat(e.getStatus().getCode()).isEqualTo(HttpStatus.UNAUTHORIZED.getCode());
+
+            var response = client.toBlocking().exchange(HttpRequest.GET("/api/v1/basicAuthValidationErrors"));
+            assertThat(response.getStatus().getCode()).isEqualTo(HttpStatus.OK.getCode());
+        } finally {
+            TestAuthFilter.ENABLED = true;
+        }
     }
 
     @Test
