@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -153,6 +154,9 @@ public class Docker extends TaskRunner<Docker.DockerTaskRunnerDetailResult> {
 
     private static final String LEGACY_VOLUME_ENABLED_CONFIG = "kestra.tasks.scripts.docker.volume-enabled";
     private static final String VOLUME_ENABLED_CONFIG = "volume-enabled";
+    private static final String PRIVILEGED_ENABLED_CONFIG = "privileged-enabled";
+    private static final String HOST_NETWORK_ENABLED_CONFIG = "host-network-enabled";
+    private static final String HOST_NETWORK_MODE = "host";
     private static final List<String> DOCKER_SOCKET_ERROR_MESSAGES = List.of(
         "docker.sock",
         "no such file or directory",
@@ -203,7 +207,21 @@ public class Docker extends TaskRunner<Docker.DockerTaskRunnerDetailResult> {
     protected List<String> extraHosts;
 
     @Schema(
-        title = "Docker network mode to use e.g. `host`, `none`, etc."
+        title = "Docker network mode to use e.g. `host`, `none`, etc.",
+        description = """
+            The `host` network mode is disabled by default for security reasons — if you are sure you want to use it,
+            enable that feature in the [plugin configuration](https://kestra.io/docs/configuration-guide/plugins)
+            by setting `host-network-enabled` to `true`.
+
+            Here is how you can add that setting to your kestra configuration:
+            ```yaml
+            kestra:
+              plugins:
+                configurations:
+                  - type: io.kestra.plugin.scripts.runner.docker.Docker
+                    values:
+                      host-network-enabled: true
+            ```"""
     )
     @PluginProperty(dynamic = true)
     protected String networkMode;
@@ -283,7 +301,21 @@ public class Docker extends TaskRunner<Docker.DockerTaskRunnerDetailResult> {
     private String shmSize;
 
     @Schema(
-        title = "Give extended privileges to this container."
+        title = "Give extended privileges to this container.",
+        description = """
+            Privileged containers are disabled by default for security reasons — if you are sure you want to use them,
+            enable that feature in the [plugin configuration](https://kestra.io/docs/configuration-guide/plugins)
+            by setting `privileged-enabled` to `true`.
+
+            Here is how you can add that setting to your kestra configuration:
+            ```yaml
+            kestra:
+              plugins:
+                configurations:
+                  - type: io.kestra.plugin.scripts.runner.docker.Docker
+                    values:
+                      privileged-enabled: true
+            ```"""
     )
     private Property<Boolean> privileged;
 
@@ -376,6 +408,10 @@ public class Docker extends TaskRunner<Docker.DockerTaskRunnerDetailResult> {
 
         Map<String, Object> additionalVars = this.additionalVars(runContext, taskCommands);
 
+        Boolean renderedPrivileged = this.getPrivileged() != null ? runContext.render(this.getPrivileged()).as(Boolean.class).orElse(null) : null;
+        String renderedNetworkMode = this.getNetworkMode() != null ? runContext.render(this.getNetworkMode(), additionalVars) : null;
+        checkHostAccessAllowed(runContext, renderedPrivileged, renderedNetworkMode);
+
         String image = runContext.render(this.image, additionalVars);
 
         String resolvedHost = DockerService.findHost(runContext, this.host);
@@ -429,7 +465,7 @@ public class Docker extends TaskRunner<Docker.DockerTaskRunnerDetailResult> {
                 checkKilled("Execution was killed during image pull.");
 
                 // create container
-                CreateContainerCmd container = configure(taskCommands, dockerClient, runContext, additionalVars);
+                CreateContainerCmd container = configure(taskCommands, dockerClient, runContext, additionalVars, renderedPrivileged, renderedNetworkMode);
                 CreateContainerResponse exec = container.exec();
                 containerId = exec.getId();
                 containerIdRef.set(containerId);
@@ -788,8 +824,22 @@ public class Docker extends TaskRunner<Docker.DockerTaskRunnerDetailResult> {
         return DockerService.client(dockerClientConfig);
     }
 
-    private CreateContainerCmd configure(TaskCommands taskCommands, DockerClient dockerClient, RunContext runContext, Map<String, Object> additionalVars)
-        throws IllegalVariableEvaluationException, IOException {
+    static void checkHostAccessAllowed(RunContext runContext, Boolean privileged, String networkMode) {
+        if (Boolean.TRUE.equals(privileged) && !runContext.<Boolean> pluginConfiguration(PRIVILEGED_ENABLED_CONFIG).orElse(Boolean.FALSE)) {
+            throw new IllegalArgumentException(
+                "Privileged containers are disabled by default for security reasons; set the plugin configuration `" + PRIVILEGED_ENABLED_CONFIG + "` to `true` to allow them"
+            );
+        }
+
+        if (networkMode != null && HOST_NETWORK_MODE.equalsIgnoreCase(networkMode.trim()) && !runContext.<Boolean> pluginConfiguration(HOST_NETWORK_ENABLED_CONFIG).orElse(Boolean.FALSE)) {
+            throw new IllegalArgumentException(
+                "The `host` network mode is disabled by default for security reasons; set the plugin configuration `" + HOST_NETWORK_ENABLED_CONFIG + "` to `true` to allow it"
+            );
+        }
+    }
+
+    private CreateContainerCmd configure(TaskCommands taskCommands, DockerClient dockerClient, RunContext runContext, Map<String, Object> additionalVars,
+        Boolean privileged, String networkMode) throws IllegalVariableEvaluationException, IOException {
         Optional<Boolean> volumeEnabledConfig = runContext.pluginConfiguration(VOLUME_ENABLED_CONFIG);
         if (volumeEnabledConfig.isEmpty()) {
             // check the legacy property and emit a warning if used
@@ -920,12 +970,12 @@ public class Docker extends TaskRunner<Docker.DockerTaskRunnerDetailResult> {
             hostConfig.withShmSize(convertBytes(runContext.render(this.getShmSize())));
         }
 
-        if (this.getPrivileged() != null) {
-            hostConfig.withPrivileged(runContext.render(this.getPrivileged()).as(Boolean.class).orElseThrow());
+        if (privileged != null) {
+            hostConfig.withPrivileged(privileged);
         }
 
-        if (this.getNetworkMode() != null) {
-            hostConfig.withNetworkMode(runContext.render(this.getNetworkMode(), additionalVars));
+        if (networkMode != null) {
+            hostConfig.withNetworkMode(networkMode);
         }
 
         if (this.getPortBindings() != null) {

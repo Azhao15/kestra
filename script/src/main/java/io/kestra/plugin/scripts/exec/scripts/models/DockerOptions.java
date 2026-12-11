@@ -66,7 +66,8 @@ public class DockerOptions {
     protected List<String> extraHosts;
 
     @Schema(
-        title = "Docker network mode to use e.g. `host`, `none`, etc."
+        title = "Docker network mode to use e.g. `host`, `none`, etc.",
+        description = "The `host` network mode is disabled by default for security reasons; you must enable it in the `io.kestra.plugin.scripts.runner.docker.Docker` plugin configuration by setting `host-network-enabled` to `true`."
     )
     @PluginProperty(dynamic = true)
     protected String networkMode;
@@ -115,7 +116,8 @@ public class DockerOptions {
     private String shmSize;
 
     @Schema(
-        title = "Give extended privileges to this container."
+        title = "Give extended privileges to this container.",
+        description = "Privileged containers are disabled by default for security reasons; you must enable them in the `io.kestra.plugin.scripts.runner.docker.Docker` plugin configuration by setting `privileged-enabled` to `true`."
     )
     private Property<Boolean> privileged;
 
