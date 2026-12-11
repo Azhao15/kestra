@@ -15,7 +15,7 @@ class DockerHostAccessTest {
     private static RunContext runContextWithPluginConfiguration(Map<String, Object> configuration) {
         RunContext runContext = Mockito.mock(RunContext.class);
         Mockito.when(runContext.pluginConfiguration(Mockito.anyString()))
-            .thenAnswer(invocation -> Optional.ofNullable(configuration.get(invocation.<String>getArgument(0))));
+            .thenAnswer(invocation -> Optional.ofNullable(configuration.get(invocation.<String> getArgument(0))));
         return runContext;
     }
 

@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream;
@@ -824,13 +825,13 @@ public class Docker extends TaskRunner<Docker.DockerTaskRunnerDetailResult> {
     }
 
     static void checkHostAccessAllowed(RunContext runContext, Boolean privileged, String networkMode) {
-        if (Boolean.TRUE.equals(privileged) && !runContext.<Boolean>pluginConfiguration(PRIVILEGED_ENABLED_CONFIG).orElse(Boolean.FALSE)) {
+        if (Boolean.TRUE.equals(privileged) && !runContext.<Boolean> pluginConfiguration(PRIVILEGED_ENABLED_CONFIG).orElse(Boolean.FALSE)) {
             throw new IllegalArgumentException(
                 "Privileged containers are disabled by default for security reasons; set the plugin configuration `" + PRIVILEGED_ENABLED_CONFIG + "` to `true` to allow them"
             );
         }
 
-        if (networkMode != null && HOST_NETWORK_MODE.equalsIgnoreCase(networkMode.trim()) && !runContext.<Boolean>pluginConfiguration(HOST_NETWORK_ENABLED_CONFIG).orElse(Boolean.FALSE)) {
+        if (networkMode != null && HOST_NETWORK_MODE.equalsIgnoreCase(networkMode.trim()) && !runContext.<Boolean> pluginConfiguration(HOST_NETWORK_ENABLED_CONFIG).orElse(Boolean.FALSE)) {
             throw new IllegalArgumentException(
                 "The `host` network mode is disabled by default for security reasons; set the plugin configuration `" + HOST_NETWORK_ENABLED_CONFIG + "` to `true` to allow it"
             );
