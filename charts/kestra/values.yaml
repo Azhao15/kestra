@@ -126,9 +126,19 @@ common:
   # -- Topology spread constraints for pod scheduling.
   # @section -- common settings
   topologySpreadConstraints: []
-  # -- Security context settings for containers.
+  # -- Security context settings for containers. Defaults to a restricted, non-root context
+  # (uid/gid 1000 is the `kestra` user of the official image).
   # @section -- common settings
-  securityContext: {}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+    seccompProfile:
+      type: RuntimeDefault
   # -- Security context settings for pods.
   # @section -- common settings
   podSecurityContext: {}
@@ -218,7 +228,7 @@ deployments:
     # @section -- kestra deployments
     extraArgs: []
     dind:
-      # -- Enable dind sidecar in standalone deployment.
+      # -- Enable dind sidecar in standalone deployment (only applies when `dind.enabled` is true).
       # @section -- kestra deployments
       enabled: true
   webserver:
@@ -305,9 +315,11 @@ service:
 ### -------------------------------
 
 dind:
-  # -- Enable Docker-in-Docker (dind) sidecar.
+  # -- Enable Docker-in-Docker (dind) sidecar. Disabled by default because both dind modes run a
+  # privileged container: any flow that can reach the Docker socket can take over the Kubernetes node.
+  # Only opt in when every user who can create or run flows is trusted with node-level access.
   # @section -- kestra dind
-  enabled: true
+  enabled: false
   # -- Dind mode (rootless or insecure).
   # @section -- kestra dind
   mode: 'rootless'

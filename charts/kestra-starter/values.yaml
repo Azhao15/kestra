@@ -81,7 +81,8 @@ kestra:
   # -- see https://artifacthub.io/packages/helm/kestra/kestra for all available configurations
   # @section -- Kestra Configuration
   dind:
-    enabled: true
+    # Privileged Docker-in-Docker is opt-in: enabling it lets any flow take over the Kubernetes node.
+    enabled: false
     mode: "insecure"
   # -- see https://artifacthub.io/packages/helm/kestra/kestra for all available configurations
   # @section -- Kestra Configuration

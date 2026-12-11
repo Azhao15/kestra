@@ -208,6 +208,36 @@ If you want your deployment to restart if `configurations.application` change, y
 
 We add `dind.mode`, to choose between `rootless` and `insecure` ; `rootless` is the default and recommended mode.
 
+### Docker-in-Docker is opt-in
+
+`dind.enabled` defaults to `false`. Both dind modes (`rootless` and `insecure`) run a **privileged** sidecar that shares its Docker socket with the worker, so any flow that can reach that socket can start a privileged container, mount the node's filesystem and take over the Kubernetes node.
+
+Without dind, run script tasks with the non-privileged `Process` task runner (the task runs inside the hardened worker container), for example with a global plugin default:
+
+```yaml
+configurations:
+  application:
+    kestra:
+      plugins:
+        defaults:
+          - type: io.kestra.plugin.scripts.python.Script
+            values:
+              taskRunner:
+                type: io.kestra.plugin.core.runner.Process
+```
+
+Other options are a remote, isolated Docker host, a sandboxed runtime such as sysbox, or the Kubernetes task runner (EE). Only enable dind when every user who can create or run flows is trusted with node-level access:
+
+```yaml
+dind:
+  enabled: true
+  mode: rootless
+```
+
+### Restricted container security context by default
+
+`common.securityContext` now defaults to a restricted context: `runAsNonRoot: true`, `runAsUser`/`runAsGroup: 1000` (the `kestra` user of the official image), `allowPrivilegeEscalation: false`, all capabilities dropped and the `RuntimeDefault` seccomp profile. Override it under `common.securityContext` or per deployment (`deployments.<name>.securityContext`) if your image needs a different user.
+
 ### Usage for enterprise edition workerGroups
 
 ```yaml

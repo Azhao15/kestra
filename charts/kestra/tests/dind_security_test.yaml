@@ -1,0 +1,68 @@
+suite: Docker-in-Docker and container security defaults
+
+templates:
+  - templates/deployment.yaml
+
+tests:
+  - it: does not render a dind sidecar or volumes with default values
+    asserts:
+      - isKind:
+          of: Deployment
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - notContains:
+          path: spec.template.spec.volumes
+          content:
+            name: docker-dind-socket
+      - notContains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: docker-dind-socket
+            mountPath: /dind
+
+  - it: does not render a dind sidecar on distributed workers with default values
+    set:
+      deployments:
+        standalone:
+          enabled: false
+        worker:
+          enabled: true
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 1
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext.privileged
+
+  - it: runs the kestra container restricted and non-root by default
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+
+  - it: still renders the dind sidecar when explicitly enabled
+    set:
+      dind:
+        enabled: true
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 2
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: kestra-standalone-docker-dind
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: docker-dind-socket
+            emptyDir: {}
