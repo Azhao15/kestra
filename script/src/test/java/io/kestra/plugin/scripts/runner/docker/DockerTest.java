@@ -119,6 +119,42 @@ class DockerTest extends AbstractTaskRunnerTest {
         assertThat(result.getLogConsumer().getStdOutCount()).isEqualTo(1);
     }
 
+    @Test
+    void shouldFailPrivilegedContainerWithoutPluginConfiguration() throws Exception {
+        var runContext = runContext(this.runContextFactory);
+
+        var docker = Docker.builder()
+            .image("rockylinux:9.3-minimal")
+            .privileged(Property.ofValue(true))
+            .build();
+
+        var taskCommands = new CommandsWrapper(runContext).withCommands(
+            Property.ofValue(List.of("/bin/sh", "-c", "echo Hello World!"))
+        );
+
+        Assertions.assertThatThrownBy(() -> docker.run(runContext, taskCommands, Collections.emptyList()))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("privileged-enabled");
+    }
+
+    @Test
+    void shouldFailHostNetworkModeWithoutPluginConfiguration() throws Exception {
+        var runContext = runContext(this.runContextFactory);
+
+        var docker = Docker.builder()
+            .image("rockylinux:9.3-minimal")
+            .networkMode("host")
+            .build();
+
+        var taskCommands = new CommandsWrapper(runContext).withCommands(
+            Property.ofValue(List.of("/bin/sh", "-c", "echo Hello World!"))
+        );
+
+        Assertions.assertThatThrownBy(() -> docker.run(runContext, taskCommands, Collections.emptyList()))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("host-network-enabled");
+    }
+
     public static void callOnKill(TaskRunner<?> taskRunner, Runnable runnable) throws Exception {
         Method method = TaskRunner.class.getDeclaredMethod("onKill", Runnable.class);
         method.setAccessible(true);
