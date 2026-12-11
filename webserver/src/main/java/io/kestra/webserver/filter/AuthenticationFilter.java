@@ -3,6 +3,7 @@ package io.kestra.webserver.filter;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 
 import org.reactivestreams.Publisher;
 
@@ -34,6 +35,12 @@ public class AuthenticationFilter implements HttpServerFilter {
     private static final String PREFIX = "Basic";
     private static final Integer ORDER = ServerFilterPhase.SECURITY.order();
     public static final String BASIC_AUTH_COOKIE_NAME = "BASIC_AUTH";
+    private static final String CONFIG_PATH = "/api/v1/configs";
+    private static final Set<String> BASIC_AUTH_SETUP_PATHS = Set.of(
+        "/api/v1/basicAuth",
+        "/api/v1/main/basicAuth",
+        "/api/v1/basicAuthValidationErrors"
+    );
 
     @Inject
     private BasicAuthService basicAuthService;
@@ -50,9 +57,10 @@ public class AuthenticationFilter implements HttpServerFilter {
             .flux()
             .flatMap(basicAuthConfiguration ->
             {
-                boolean isConfigEndpoint = request.getPath().endsWith("/configs")
-                    || ((request.getPath().endsWith("/basicAuth") || request.getPath().endsWith("/basicAuthValidationErrors"))
-                        && !basicAuthService.isBasicAuthInitialized());
+                // Exact path match only: suffix matching would also open user-named routes (e.g. a namespace called "configs")
+                String path = request.getPath();
+                boolean isConfigEndpoint = CONFIG_PATH.equals(path)
+                    || (BASIC_AUTH_SETUP_PATHS.contains(path) && !basicAuthService.isBasicAuthInitialized());
 
                 boolean isOpenUrl = Optional.ofNullable(basicAuthConfiguration.openUrls())
                     .map(Collection::stream)
