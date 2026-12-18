@@ -1,5 +1,7 @@
 package io.kestra.webserver.filter;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import io.kestra.core.junit.annotations.KestraTest;
@@ -12,6 +14,8 @@ import io.kestra.webserver.services.BasicAuthService;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
+import io.micronaut.http.MediaType;
+import io.micronaut.http.MutableHttpRequest;
 import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.client.annotation.Client;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
@@ -46,6 +50,30 @@ class AuthenticationFilterTest {
         var response = client.toBlocking()
             .exchange(HttpRequest.GET("/api/v1/configs").basicAuth("anonymous", "hacker"));
         assertThat(response.getStatus().getCode()).isEqualTo(HttpStatus.OK.getCode());
+    }
+
+    @Test
+    void shouldNotBypassAuthenticationForPathsEndingWithConfigs() {
+        List<MutableHttpRequest<?>> requests = List.of(
+            HttpRequest.POST("/api/v1/main/flows/configs?delete=false", "id: configs\nnamespace: configs")
+                .contentType(MediaType.APPLICATION_YAML),
+            HttpRequest.GET("/api/v1/main/flows/ns/configs"),
+            HttpRequest.POST("/api/v1/main/executions/configs/configs", ""),
+            HttpRequest.PUT("/api/v1/main/namespaces/ns/kv/configs", "value").contentType(MediaType.TEXT_PLAIN),
+            HttpRequest.GET("/api/v1/main/namespaces/ns/kv/configs"),
+            HttpRequest.DELETE("/api/v1/main/namespaces/ns/kv/configs"),
+            HttpRequest.GET("/api/v1/main/flows/ns/basicAuth"),
+            HttpRequest.GET("/api/v1/main/flows/ns/basicAuthValidationErrors")
+        );
+
+        for (MutableHttpRequest<?> request : requests) {
+            HttpClientResponseException e = assertThrows(
+                HttpClientResponseException.class,
+                () -> client.toBlocking().exchange(request.basicAuth("anonymous", "hacker")),
+                request.getMethod() + " " + request.getPath()
+            );
+            assertThat(e.getStatus().getCode()).as(request.getMethod() + " " + request.getPath()).isEqualTo(HttpStatus.UNAUTHORIZED.getCode());
+        }
     }
 
     @Test

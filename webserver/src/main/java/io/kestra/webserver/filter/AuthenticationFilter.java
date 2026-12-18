@@ -3,6 +3,7 @@ package io.kestra.webserver.filter;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import org.reactivestreams.Publisher;
 
@@ -10,6 +11,7 @@ import io.kestra.core.utils.AuthUtils;
 import io.kestra.webserver.services.BasicAuthService;
 
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.http.HttpMethod;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MutableHttpResponse;
@@ -34,6 +36,9 @@ public class AuthenticationFilter implements HttpServerFilter {
     private static final String PREFIX = "Basic";
     private static final Integer ORDER = ServerFilterPhase.SECURITY.order();
     public static final String BASIC_AUTH_COOKIE_NAME = "BASIC_AUTH";
+    private static final String CONFIGS_PATH = "/api/v1/configs";
+    private static final String BASIC_AUTH_VALIDATION_ERRORS_PATH = "/api/v1/basicAuthValidationErrors";
+    private static final Pattern BASIC_AUTH_PATH = Pattern.compile("^/api/v1(/[^/]+)?/basicAuth$");
 
     @Inject
     private BasicAuthService basicAuthService;
@@ -50,9 +55,11 @@ public class AuthenticationFilter implements HttpServerFilter {
             .flux()
             .flatMap(basicAuthConfiguration ->
             {
-                boolean isConfigEndpoint = request.getPath().endsWith("/configs")
-                    || ((request.getPath().endsWith("/basicAuth") || request.getPath().endsWith("/basicAuthValidationErrors"))
-                        && !basicAuthService.isBasicAuthInitialized());
+                String path = request.getPath();
+                HttpMethod method = request.getMethod();
+                boolean isConfigEndpoint = (method == HttpMethod.GET && CONFIGS_PATH.equals(path))
+                    || (!basicAuthService.isBasicAuthInitialized() && ((method == HttpMethod.POST && BASIC_AUTH_PATH.matcher(path).matches())
+                        || (method == HttpMethod.GET && BASIC_AUTH_VALIDATION_ERRORS_PATH.equals(path))));
 
                 boolean isOpenUrl = Optional.ofNullable(basicAuthConfiguration.openUrls())
                     .map(Collection::stream)
