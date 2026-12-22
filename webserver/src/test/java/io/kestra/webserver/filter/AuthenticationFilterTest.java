@@ -1,6 +1,10 @@
 package io.kestra.webserver.filter;
 
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.Setting;
@@ -12,9 +16,11 @@ import io.kestra.webserver.services.BasicAuthService;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
+import io.micronaut.http.MediaType;
 import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.client.annotation.Client;
 import io.micronaut.http.client.exceptions.HttpClientResponseException;
+import io.micronaut.http.client.multipart.MultipartBody;
 import io.micronaut.reactor.http.client.ReactorHttpClient;
 import jakarta.inject.Inject;
 import reactor.core.publisher.Mono;
@@ -46,6 +52,67 @@ class AuthenticationFilterTest {
         var response = client.toBlocking()
             .exchange(HttpRequest.GET("/api/v1/configs").basicAuth("anonymous", "hacker"));
         assertThat(response.getStatus().getCode()).isEqualTo(HttpStatus.OK.getCode());
+    }
+
+    @ParameterizedTest
+    @MethodSource("pathsEndingWithConfigs")
+    void shouldRequireAuthOnNonConfigEndpointsEndingWithConfigs(HttpRequest<?> request) {
+        TestAuthFilter.ENABLED = false;
+        try {
+            HttpClientResponseException e = assertThrows(
+                HttpClientResponseException.class,
+                () -> client.toBlocking().exchange(request)
+            );
+            assertThat(e.getStatus().getCode()).isEqualTo(HttpStatus.UNAUTHORIZED.getCode());
+        } finally {
+            TestAuthFilter.ENABLED = true;
+        }
+    }
+
+    static Stream<HttpRequest<?>> pathsEndingWithConfigs() {
+        return Stream.of(
+            HttpRequest.POST("/api/v1/main/flows/configs", "id: configs\nnamespace: configs\ntasks: []").contentType(MediaType.APPLICATION_YAML),
+            HttpRequest.POST("/api/v1/main/executions/configs/configs?wait=true", MultipartBody.builder().addPart("input", "value").build()).contentType(MediaType.MULTIPART_FORM_DATA),
+            HttpRequest.GET("/api/v1/main/flows/anyns/configs"),
+            HttpRequest.DELETE("/api/v1/main/flows/anyns/configs"),
+            HttpRequest.GET("/api/v1/main/namespaces/anyns/kv/configs"),
+            HttpRequest.DELETE("/api/v1/main/namespaces/anyns/kv/configs"),
+            HttpRequest.GET("/api/v1/main/flows/anyns/basicAuth"),
+            HttpRequest.GET("/api/v1/main/namespaces/anyns/kv/basicAuthValidationErrors")
+        );
+    }
+
+    @Test
+    void shouldRequireAuthOnSuffixedSetupPathsBeforeSetup() {
+        TestAuthFilter.ENABLED = false;
+        settingRepository.delete(Setting.builder().key(BASIC_AUTH_SETTINGS_KEY).build());
+        try {
+            assertThat(basicAuthService.isBasicAuthInitialized()).isFalse();
+
+            HttpClientResponseException e = assertThrows(
+                HttpClientResponseException.class,
+                () -> client.toBlocking().exchange(HttpRequest.GET("/api/v1/main/namespaces/anyns/kv/basicAuth"))
+            );
+            assertThat(e.getStatus().getCode()).isEqualTo(HttpStatus.UNAUTHORIZED.getCode());
+
+            e = assertThrows(
+                HttpClientResponseException.class,
+                () -> client.toBlocking().exchange(HttpRequest.GET("/api/v1/main/flows/anyns/basicAuthValidationErrors"))
+            );
+            assertThat(e.getStatus().getCode()).isEqualTo(HttpStatus.UNAUTHORIZED.getCode());
+        } finally {
+            client.toBlocking()
+                .exchange(
+                    HttpRequest.POST(
+                        "/api/v1/basicAuth", new BasicAuthCredentials(
+                            IdUtils.create(),
+                            basicAuthConfiguration.getUsername(),
+                            basicAuthConfiguration.getPassword()
+                        )
+                    )
+                );
+            TestAuthFilter.ENABLED = true;
+        }
     }
 
     @Test
