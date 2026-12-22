@@ -3,6 +3,7 @@ package io.kestra.webserver.filter;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 
 import org.reactivestreams.Publisher;
 
@@ -10,6 +11,7 @@ import io.kestra.core.utils.AuthUtils;
 import io.kestra.webserver.services.BasicAuthService;
 
 import io.micronaut.context.annotation.Requires;
+import io.micronaut.context.annotation.Value;
 import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.MutableHttpResponse;
@@ -35,8 +37,19 @@ public class AuthenticationFilter implements HttpServerFilter {
     private static final Integer ORDER = ServerFilterPhase.SECURITY.order();
     public static final String BASIC_AUTH_COOKIE_NAME = "BASIC_AUTH";
 
+    private static final String CONFIGS_PATH = "/api/v1/configs";
+    private static final Set<String> BASIC_AUTH_SETUP_PATHS = Set.of(
+        "/api/v1/basicAuth",
+        "/api/v1/main/basicAuth",
+        "/api/v1/basicAuthValidationErrors",
+        "/api/v1/main/basicAuthValidationErrors"
+    );
+
     @Inject
     private BasicAuthService basicAuthService;
+
+    @Value("${micronaut.server.context-path:}")
+    private String contextPath;
 
     @Override
     public int getOrder() {
@@ -50,9 +63,9 @@ public class AuthenticationFilter implements HttpServerFilter {
             .flux()
             .flatMap(basicAuthConfiguration ->
             {
-                boolean isConfigEndpoint = request.getPath().endsWith("/configs")
-                    || ((request.getPath().endsWith("/basicAuth") || request.getPath().endsWith("/basicAuthValidationErrors"))
-                        && !basicAuthService.isBasicAuthInitialized());
+                String path = pathWithoutContextPath(request.getPath());
+                boolean isConfigEndpoint = path.equals(CONFIGS_PATH)
+                    || (BASIC_AUTH_SETUP_PATHS.contains(path) && !basicAuthService.isBasicAuthInitialized());
 
                 boolean isOpenUrl = Optional.ofNullable(basicAuthConfiguration.openUrls())
                     .map(Collection::stream)
@@ -83,6 +96,14 @@ public class AuthenticationFilter implements HttpServerFilter {
 
                 return chain.proceed(request);
             });
+    }
+
+    private String pathWithoutContextPath(String path) {
+        String prefix = contextPath == null ? "" : contextPath.replaceAll("/+$", "");
+        if (!prefix.isEmpty() && path.startsWith(prefix + "/")) {
+            return path.substring(prefix.length());
+        }
+        return path;
     }
 
     private Optional<String> fromCookie(HttpRequest<?> request) {
